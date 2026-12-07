@@ -61,3 +61,6 @@ function shoeSVG(color, high = false) {
     <circle cx="44" cy="96" r="4" fill="${accent}"/>
   </svg>`;
 }
+
+// 서버 함수(api/checkout.js)도 같은 상품 데이터로 가격을 계산합니다. 브라우저에서는 이 줄이 무시됩니다.
+if (typeof module !== 'undefined' && module.exports) module.exports = { PRODUCTS, SIZES };
