@@ -258,7 +258,7 @@ function openCheckout(items, fromCart = false) {
           <p><span>상품금액</span><span>${won(subtotal)}</span></p>
           <p><span>배송비</span><span>${shipping ? won(shipping) : '무료'}</span></p>
           <p class="sum"><span>최종 결제금액</span><b>${won(total)}</b></p>
-          <label class="agree"><input type="checkbox" name="agree" required> 주문 내용을 확인했으며 결제에 동의합니다.</label>
+      <label class="agree"><input type="checkbox" name="agree" required> 주문 내용을 확인했으며 결제에 동의합니다.</label>
           <p class="hint" id="formError" hidden></p>
           <button class="btn primary full" type="submit">${won(total)} 결제하기</button>
         </div>
@@ -296,12 +296,20 @@ function openCheckout(items, fromCart = false) {
 const INQUIRY_TYPES = ['상품 문의', '주문/배송', '교환/반품', '기타'];
 const INQUIRY_MAX = 1000;
 
-// 문의 접수 처리. 지금은 화면(UI)만 있고 실제로 보내지는 않습니다.
-// TODO: 이메일 발송 연동 — 여기에서 문의 내용을 관리자 메일로 보내고,
-//       접수가 끝나면 고객(data.email)에게 접수 안내 메일을 보내도록 연결하세요.
+// 문의 접수: Vercel 서버 함수(api/inquiry.js)가 Resend로 관리자 메일과 고객 접수 안내 메일을 보냅니다.
+// 사이트와 함수를 다른 곳에 배포했다면 전체 주소로 바꾸세요. 예) 'https://k-jhong.vercel.app/api/inquiry'
+const INQUIRY_ENDPOINT = '/api/inquiry';
+
 async function submitInquiry(data) {
-  const ticketNo = 'Q' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.floor(Math.random() * 9000 + 1000);
-  return { ticketNo };
+  let res;
+  try {
+    res = await fetch(INQUIRY_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  } catch {
+    throw new Error('네트워크 연결을 확인하고 다시 시도해주세요.');
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok) throw new Error(json?.error || '문의 접수 중 문제가 생겼어요. 잠시 후 다시 시도해주세요.');
+  return json;
 }
 
 function openInquiry() {
@@ -327,6 +335,7 @@ function openInquiry() {
         <textarea name="message" required maxlength="${INQUIRY_MAX}" placeholder="문의하실 내용을 자세히 적어주세요."></textarea>
         <span class="count" id="inquiryCount">0 / ${INQUIRY_MAX}</span>
       </label>
+      <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="agree"><input type="checkbox" name="agree" required> 문의 답변을 위해 이름, 이메일, 연락처를 수집·이용하는 데 동의합니다. (답변 완료 후 1년 보관)</label>
       <p class="hint" id="inquiryError" hidden></p>
       <button class="btn primary full" type="submit">문의 접수하기</button>
@@ -351,15 +360,23 @@ function openInquiry() {
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = '접수 중…';
     const data = Object.fromEntries(new FormData(form));
-    const { ticketNo } = await submitInquiry(data);
+    let result;
+    try {
+      result = await submitInquiry(data);
+    } catch (err) {
+      $('#inquiryError').textContent = err.message; $('#inquiryError').hidden = false;
+      btn.disabled = false; btn.textContent = '문의 접수하기'; return;
+    }
+    const { ticketNo, confirmationSent } = result;
     body.innerHTML = `
       <div class="done">
         <div class="check">✓</div>
         <h2>문의가 접수되었어요</h2>
         <p>접수번호 <b>${ticketNo}</b></p>
         <p>${esc(data.name)}님, [${esc(data.type)}] 문의가 정상적으로 접수되었습니다.<br>
-          접수 안내 메일을 <b>${esc(data.email)}</b>(으)로 보내드려요.<br>
-          <small>메일이 오지 않으면 스팸함을 확인해주세요.</small></p>
+          ${confirmationSent
+            ? `접수 안내 메일을 <b>${esc(data.email)}</b>(으)로 보내드렸어요.<br><small>메일이 오지 않으면 스팸함을 확인해주세요.</small>`
+            : `접수 안내 메일은 보내지 못했지만 문의는 정상 접수되었어요.<br>답변은 <b>${esc(data.email)}</b>(으)로 보내드릴게요.`}</p>
         <button class="btn primary" data-close>확인</button>
       </div>`;
   });

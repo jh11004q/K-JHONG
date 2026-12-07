@@ -180,6 +180,7 @@ input, select { font: inherit; }
 .inquiry .field textarea { resize: vertical; min-height: 130px; line-height: 1.6; }
 .inquiry .field input:focus, .inquiry .field textarea:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
 .inquiry .count { justify-self: end; font-size: 12px; }
+.inquiry .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .inquiry .agree { align-items: flex-start; line-height: 1.5; }
 .inquiry .done p small { color: var(--muted); }
 
