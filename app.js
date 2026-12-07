@@ -163,6 +163,7 @@ function openProduct(id) {
 const saveCart = () => {
   try { localStorage.setItem('steplab-cart', JSON.stringify(cart)); } catch {}
   renderCart();
+handleCheckoutReturn();
 };
 const keyOf = i => `${i.id}-${i.color}-${i.size}`;
 
@@ -229,6 +230,67 @@ $('#scrim').addEventListener('click', closeCart);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCart(); });
 
 /* ---------- 주문/결제 ---------- */
+// 결제는 Vercel 서버 함수(api/checkout.js)가 Stripe Checkout 결제창을 만들어 주고,
+// 결제를 마치면 Stripe가 이 사이트로 돌려보냅니다(?checkout=success&session_id=...).
+const CHECKOUT_ENDPOINT = '/api/checkout';
+const CHECKOUT_STATUS_ENDPOINT = '/api/checkout-status';
+const PENDING_KEY = 'steplab-pending-checkout';
+
+async function startCheckout(payload) {
+  let res;
+  try {
+    res = await fetch(CHECKOUT_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  } catch {
+    throw new Error('네트워크 연결을 확인하고 다시 시도해주세요.');
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok || !json.url) throw new Error(json?.error || '결제창을 여는 중 문제가 생겼어요. 잠시 후 다시 시도해주세요.');
+  return json;
+}
+
+async function handleCheckoutReturn() {
+  const q = new URLSearchParams(location.search);
+  const state = q.get('checkout');
+  if (!state) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  let pending = null;
+  try { pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null'); sessionStorage.removeItem(PENDING_KEY); } catch {}
+
+  if (state === 'cancel') { toast('결제를 취소했어요. 장바구니는 그대로 있어요.'); return; }
+  if (state !== 'success') return;
+
+  const body = $('#checkoutBody');
+  body.innerHTML = '<div class="done"><h2>결제 결과를 확인하고 있어요…</h2></div>';
+  $('#checkoutDialog').showModal();
+
+  let r = null;
+  try {
+    const res = await fetch(`${CHECKOUT_STATUS_ENDPOINT}?session_id=${encodeURIComponent(q.get('session_id') || '')}`);
+    r = await res.json();
+  } catch {}
+
+  if (!r?.ok || !r.paid) {
+    body.innerHTML = `
+      <div class="done">
+        <h2>결제가 확인되지 않았어요</h2>
+        <p>${esc(r?.error || '결제가 완료되지 않았거나 확인 중 문제가 생겼어요.')}<br>장바구니는 그대로 있으니 다시 시도해주세요.</p>
+        <button class="btn primary" data-close>확인</button>
+      </div>`;
+    return;
+  }
+
+  if (pending?.fromCart) { cart = []; saveCart(); }
+  body.innerHTML = `
+    <div class="done">
+      <div class="check">✓</div>
+      <h2>주문이 완료되었어요!</h2>
+      <p>주문번호 <b>${esc(r.orderNo || '')}</b></p>
+      <p>${r.recipient ? `${esc(r.recipient)}님, ` : ''}<b>${won(r.amount)}</b> 결제되었습니다.${r.testMode ? ' <small>(테스트 결제)</small>' : ''}<br>
+        ${r.email ? `영수증은 <b>${esc(r.email)}</b>(으)로 보내드려요.<br>` : ''}1–2일 내에 출고될 예정이에요.</p>
+      <button class="btn primary" data-close>쇼핑 계속하기</button>
+    </div>`;
+}
+
 function openCheckout(items, fromCart = false) {
   const { subtotal, shipping, total } = summary(items);
   const body = $('#checkoutBody');
@@ -246,10 +308,10 @@ function openCheckout(items, fromCart = false) {
             <select name="memo"><option>문 앞에 놓아주세요</option><option>경비실에 맡겨주세요</option><option>배송 전 연락 바랍니다</option></select>
           </label>
           <h4>결제 수단</h4>
-          <div class="pay">
-            <label><input type="radio" name="pay" value="신용/체크카드" checked> 신용/체크카드</label>
-            <label><input type="radio" name="pay" value="간편결제"> 간편결제</label>
-            <label><input type="radio" name="pay" value="무통장입금"> 무통장입금</label>
+          <div class="pay-note">
+            <b>Stripe 안전결제 · 테스트 모드</b>
+            <p>결제하기를 누르면 Stripe 결제창으로 이동해요. 실제 돈은 빠져나가지 않아요.</p>
+            <p>테스트 카드 <code>4242 4242 4242 4242</code> · 유효기간은 미래 아무 날짜 · CVC 아무 3자리</p>
           </div>
         </div>
         <div class="order-box">
@@ -266,7 +328,7 @@ function openCheckout(items, fromCart = false) {
     </form>`;
 
   $('#orderForm').addEventListener('input', () => { $('#formError').hidden = true; });
-  $('#orderForm').addEventListener('submit', e => {
+  $('#orderForm').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;
     const bad = [...f.elements].find(el => el.willValidate && !el.checkValidity());
@@ -276,17 +338,22 @@ function openCheckout(items, fromCart = false) {
         `${bad.closest('label').firstChild.textContent.trim()}을(를) 입력해주세요.`;
       $('#formError').textContent = label; $('#formError').hidden = false; bad.focus(); return;
     }
-    const orderNo = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(Math.random() * 900000 + 100000);
-    const data = new FormData(f);
-    if (fromCart) { cart = []; saveCart(); }
-    body.innerHTML = `
-      <div class="done">
-        <div class="check">✓</div>
-        <h2>주문이 완료되었어요!</h2>
-        <p>주문번호 <b>${orderNo}</b></p>
-        <p>${esc(data.get('name'))}님, ${esc(data.get('pay'))}로 <b>${won(total)}</b> 결제되었습니다.<br>1–2일 내에 출고될 예정이에요.</p>
-        <button class="btn primary" data-close>쇼핑 계속하기</button>
-      </div>`;
+    const btn = f.querySelector('[type=submit]');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = '결제창 여는 중…';
+    const data = Object.fromEntries(new FormData(f));
+    try {
+      const { url } = await startCheckout({
+        items: items.map(({ id, color, size, qty }) => ({ id, color, size, qty })),
+        shipping: { name: data.name, phone: data.phone, address: data.address, address2: data.address2, memo: data.memo },
+        agree: data.agree === 'on',
+      });
+      try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ fromCart })); } catch {}
+      location.href = url;
+    } catch (err) {
+      $('#formError').textContent = err.message; $('#formError').hidden = false;
+      btn.disabled = false; btn.textContent = label;
+    }
   });
 
   $('#checkoutDialog').showModal();
@@ -400,3 +467,4 @@ function toast(msg) {
 renderFilterControls();
 renderGrid();
 renderCart();
+handleCheckoutReturn();
