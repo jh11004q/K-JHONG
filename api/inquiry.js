@@ -2,9 +2,10 @@
 //
 // Vercel 프로젝트 설정 → Environment Variables 에 아래 값을 넣어야 동작합니다.
 //   RESEND_API_KEY   Resend API 키 (re_로 시작)
-//   INQUIRY_TO       (선택) 문의를 받을 관리자 이메일. 여러 개면 쉼표로 구분. 기본값 jh11004q@gmail.com
-//   INQUIRY_FROM     보내는 주소. Resend에서 인증한 도메인이어야 합니다.
-//                    예) STEPLAB <no-reply@mydomain.com>
+//   COMPLAINT_TO     (선택) 문의를 받을 관리자 이메일. 여러 개면 쉼표로 구분. 기본값 jh11004q@gmail.com
+//                    (오타 이름 COMPLIAINT_TO, 예전 이름 INQUIRY_TO 도 읽습니다)
+//   COMPLAINT_FROM   보내는(응답하는) 주소. Resend에서 인증한 도메인이어야 합니다.
+//                    예) STEPLAB <no-reply@mydomain.com>  (예전 이름 INQUIRY_FROM 도 읽습니다)
 //   SHOP_NAME        (선택) 메일에 표시할 상점 이름. 기본값 STEPLAB
 
 const DEFAULT_INQUIRY_TO = 'jh11004q@gmail.com';
@@ -93,11 +94,13 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: '허용되지 않는 요청입니다.' });
   }
 
-  const { RESEND_API_KEY, INQUIRY_FROM } = process.env;
-  const INQUIRY_TO = process.env.INQUIRY_TO || DEFAULT_INQUIRY_TO;
+  const env = process.env;
+  const RESEND_API_KEY = (env.RESEND_API_KEY || '').trim();
+  const INQUIRY_FROM = (env.COMPLAINT_FROM || env.INQUIRY_FROM || '').trim();
+  const INQUIRY_TO = (env.COMPLAINT_TO || env.COMPLIAINT_TO || env.INQUIRY_TO || '').trim() || DEFAULT_INQUIRY_TO;
   const shop = process.env.SHOP_NAME || 'STEPLAB';
   if (!RESEND_API_KEY || !INQUIRY_FROM) {
-    console.error('Missing env: RESEND_API_KEY or INQUIRY_FROM');
+    console.error('Missing env: RESEND_API_KEY or COMPLAINT_FROM');
     return res.status(500).json({ ok: false, error: '메일 설정이 아직 완료되지 않았어요. 잠시 후 다시 시도해주세요.' });
   }
 
