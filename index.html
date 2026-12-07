@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>STEPLAB — 운동화 셀렉트 스토어</title>
+  <meta name="description" content="러닝화, 농구화, 스니커즈까지. 다양한 운동화를 한곳에서 둘러보고 구매하세요.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="topbar">전 상품 5만원 이상 무료배송 · 30일 무료 교환/반품</div>
+
+  <header class="header">
+    <a class="logo" href="#">STEP<span>LAB</span></a>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="상품명, 브랜드 검색" aria-label="상품 검색">
+    </label>
+    <button class="cart-btn" id="openCart" aria-label="장바구니 열기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14l-1.5 12h-11z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+      <span>장바구니</span>
+      <b id="cartCount">0</b>
+    </button>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="eyebrow">2026 WINTER COLLECTION</p>
+      <h1>오늘, 어디로 걸어갈까요?</h1>
+      <p>러닝부터 코트, 데일리 스니커즈까지. 발에 맞는 한 켤레를 찾아보세요.</p>
+    </div>
+  </section>
+
+  <main class="layout">
+    <button class="filter-toggle" id="filterToggle" aria-controls="filters" aria-expanded="false">⚙ 필터</button>
+    <aside class="filters" id="filters" aria-label="상품 필터">
+      <div class="filter-group">
+        <h3>카테고리</h3>
+        <div id="categoryFilters" class="chips"></div>
+      </div>
+      <div class="filter-group">
+        <h3>브랜드</h3>
+        <div id="brandFilters" class="checks"></div>
+      </div>
+      <div class="filter-group">
+        <h3>가격 <span id="priceLabel"></span></h3>
+        <input id="priceRange" type="range" min="50000" max="300000" step="10000" value="300000" aria-label="최대 가격">
+      </div>
+      <div class="filter-group">
+        <h3>사이즈</h3>
+        <div id="sizeFilters" class="size-grid"></div>
+      </div>
+      <button class="link-btn" id="resetFilters">필터 초기화</button>
+    </aside>
+
+    <section class="products">
+      <div class="products-head">
+        <p><b id="resultCount">0</b>개 상품</p>
+        <select id="sort" aria-label="정렬">
+          <option value="popular">인기순</option>
+          <option value="new">신상품순</option>
+          <option value="priceAsc">낮은 가격순</option>
+          <option value="priceDesc">높은 가격순</option>
+          <option value="rating">평점순</option>
+        </select>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty" hidden>조건에 맞는 상품이 없어요. 필터를 바꿔보세요.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <b>STEPLAB</b>
+    <p>고객센터 1588-0000 · 평일 10:00–18:00</p>
+    <small>이 페이지는 데모입니다. 실제 결제는 이루어지지 않습니다.</small>
+  </footer>
+
+  <!-- 상품 상세 -->
+  <dialog id="productDialog" class="modal">
+    <button class="close" data-close aria-label="닫기">×</button>
+    <div class="detail" id="detail"></div>
+  </dialog>
+
+  <!-- 장바구니 -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" aria-label="장바구니" aria-hidden="true">
+    <div class="drawer-head">
+      <h2>장바구니</h2>
+      <button class="close" id="closeCart" aria-label="장바구니 닫기">×</button>
+    </div>
+    <div class="cart-items" id="cartItems"></div>
+    <div class="cart-summary" id="cartSummary"></div>
+  </aside>
+
+  <!-- 주문/결제 -->
+  <dialog id="checkoutDialog" class="modal checkout">
+    <button class="close" data-close aria-label="닫기">×</button>
+    <div id="checkoutBody"></div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="products.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

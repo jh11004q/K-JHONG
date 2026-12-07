@@ -1,0 +1,308 @@
+const $ = (s, el = document) => el.querySelector(s);
+const won = n => n.toLocaleString('ko-KR') + '원';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const priceOf = p => p.sale ?? p.price;
+const isHigh = p => p.category === '농구' || p.category === '트레킹';
+const isNew = p => (Date.now() - new Date(p.added)) / 86400000 <= 30;
+
+const FREE_SHIPPING = 50000;
+const SHIPPING_FEE = 3000;
+const BRANDS = [...new Set(PRODUCTS.map(p => p.brand))];
+
+const filters = { category: '전체', brands: new Set(), maxPrice: 300000, size: null, query: '', sort: 'popular' };
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem('steplab-cart') || '[]'); } catch { cart = []; }
+
+/* ---------- 필터 UI ---------- */
+function renderFilterControls() {
+  $('#categoryFilters').innerHTML = CATEGORIES.map(c =>
+    `<button class="chip ${filters.category === c ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('');
+  $('#brandFilters').innerHTML = BRANDS.map(b =>
+    `<label><input type="checkbox" value="${b}" ${filters.brands.has(b) ? 'checked' : ''}> ${b}</label>`).join('');
+  $('#sizeFilters').innerHTML = SIZES.map(s =>
+    `<button class="size ${filters.size === s ? 'on' : ''}" data-size="${s}">${s}</button>`).join('');
+  $('#priceRange').value = filters.maxPrice;
+  $('#priceLabel').textContent = `~ ${won(filters.maxPrice)}`;
+}
+
+$('#categoryFilters').addEventListener('click', e => {
+  const b = e.target.closest('[data-cat]'); if (!b) return;
+  filters.category = b.dataset.cat; renderFilterControls(); renderGrid();
+});
+$('#brandFilters').addEventListener('change', e => {
+  e.target.checked ? filters.brands.add(e.target.value) : filters.brands.delete(e.target.value); renderGrid();
+});
+$('#sizeFilters').addEventListener('click', e => {
+  const b = e.target.closest('[data-size]'); if (!b) return;
+  const s = +b.dataset.size; filters.size = filters.size === s ? null : s; renderFilterControls(); renderGrid();
+});
+$('#priceRange').addEventListener('input', e => {
+  filters.maxPrice = +e.target.value; $('#priceLabel').textContent = `~ ${won(filters.maxPrice)}`; renderGrid();
+});
+$('#search').addEventListener('input', e => { filters.query = e.target.value.trim().toLowerCase(); renderGrid(); });
+$('#sort').addEventListener('change', e => { filters.sort = e.target.value; renderGrid(); });
+$('#resetFilters').addEventListener('click', () => {
+  Object.assign(filters, { category: '전체', brands: new Set(), maxPrice: 300000, size: null, query: '' });
+  $('#search').value = ''; renderFilterControls(); renderGrid();
+});
+
+$('#filterToggle').addEventListener('click', e => {
+  const open = $('#filters').classList.toggle('open');
+  e.currentTarget.setAttribute('aria-expanded', open);
+});
+
+/* ---------- 상품 목록 ---------- */
+function filtered() {
+  const list = PRODUCTS.filter(p =>
+    (filters.category === '전체' || p.category === filters.category) &&
+    (!filters.brands.size || filters.brands.has(p.brand)) &&
+    priceOf(p) <= filters.maxPrice &&
+    (!filters.size || p.sizes.includes(filters.size)) &&
+    (!filters.query || `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(filters.query)));
+  const sorters = {
+    popular: (a, b) => b.popular - a.popular,
+    new: (a, b) => b.added.localeCompare(a.added),
+    priceAsc: (a, b) => priceOf(a) - priceOf(b),
+    priceDesc: (a, b) => priceOf(b) - priceOf(a),
+    rating: (a, b) => b.rating - a.rating
+  };
+  return list.sort(sorters[filters.sort]);
+}
+
+function priceHTML(p) {
+  if (!p.sale) return `<b class="price">${won(p.price)}</b>`;
+  const off = Math.round((1 - p.sale / p.price) * 100);
+  return `<span class="off">${off}%</span><b class="price">${won(p.sale)}</b><s>${won(p.price)}</s>`;
+}
+
+function renderGrid() {
+  const list = filtered();
+  $('#resultCount').textContent = list.length;
+  $('#empty').hidden = list.length > 0;
+  $('#grid').innerHTML = list.map(p => `
+    <article class="card" data-id="${p.id}" tabindex="0" aria-label="${esc(p.name)} 상세 보기">
+      <div class="thumb">
+        ${shoeSVG(p.colors[0], isHigh(p))}
+        <div class="badges">${isNew(p) ? '<span class="badge new">NEW</span>' : ''}${p.sale ? '<span class="badge sale">SALE</span>' : ''}</div>
+      </div>
+      <div class="info">
+        <p class="brand">${p.brand}</p>
+        <h3>${esc(p.name)}</h3>
+        <p class="prices">${priceHTML(p)}</p>
+        <p class="meta">★ ${p.rating} <span>(${p.reviews})</span></p>
+        <div class="dots">${p.colors.map(c => `<i style="background:${c[1]}" title="${c[0]}"></i>`).join('')}</div>
+      </div>
+    </article>`).join('');
+}
+
+$('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openProduct(+c.dataset.id); });
+$('#grid').addEventListener('keydown', e => {
+  const c = e.target.closest('.card'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProduct(+c.dataset.id); }
+});
+
+/* ---------- 상품 상세 ---------- */
+function openProduct(id) {
+  const p = PRODUCTS.find(x => x.id === id);
+  const sel = { color: 0, size: null, qty: 1 };
+  const d = $('#detail');
+
+  function draw() {
+    d.innerHTML = `
+      <div class="detail-img">${shoeSVG(p.colors[sel.color], isHigh(p))}</div>
+      <div class="detail-info">
+        <p class="brand">${p.brand} · ${p.category}</p>
+        <h2>${esc(p.name)}</h2>
+        <p class="meta">★ ${p.rating} <span>리뷰 ${p.reviews}개</span></p>
+        <p class="prices big">${priceHTML(p)}</p>
+        <p class="desc">${esc(p.desc)}</p>
+
+        <h4>색상 <span>${p.colors[sel.color][0]}</span></h4>
+        <div class="swatches">${p.colors.map((c, i) =>
+          `<button class="swatch ${i === sel.color ? 'on' : ''}" data-color="${i}" style="background:${c[1]}" aria-label="${c[0]}"></button>`).join('')}</div>
+
+        <h4>사이즈 (mm)</h4>
+        <div class="size-grid">${SIZES.map(s => {
+          const ok = p.sizes.includes(s);
+          return `<button class="size ${sel.size === s ? 'on' : ''}" data-pick="${s}" ${ok ? '' : 'disabled title="품절"'}>${s}</button>`;
+        }).join('')}</div>
+
+        <h4>수량</h4>
+        <div class="qty">
+          <button data-q="-1" aria-label="수량 줄이기">−</button><span>${sel.qty}</span><button data-q="1" aria-label="수량 늘리기">+</button>
+        </div>
+
+        <p class="total">총 상품금액 <b>${won(priceOf(p) * sel.qty)}</b></p>
+        <p class="hint" id="sizeHint" hidden>사이즈를 선택해주세요.</p>
+        <div class="actions">
+          <button class="btn ghost" data-act="cart">장바구니 담기</button>
+          <button class="btn primary" data-act="buy">바로 구매</button>
+        </div>
+        <p class="ship">${priceOf(p) >= FREE_SHIPPING ? '무료배송' : `배송비 ${won(SHIPPING_FEE)} (5만원 이상 무료)`} · 1–2일 내 출고</p>
+      </div>`;
+  }
+
+  d.onclick = e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.color) { sel.color = +t.dataset.color; draw(); }
+    else if (t.dataset.pick) { sel.size = +t.dataset.pick; draw(); }
+    else if (t.dataset.q) { sel.qty = Math.min(10, Math.max(1, sel.qty + +t.dataset.q)); draw(); }
+    else if (t.dataset.act) {
+      if (!sel.size) { $('#sizeHint').hidden = false; return; }
+      const item = { id: p.id, color: sel.color, size: sel.size, qty: sel.qty };
+      $('#productDialog').close();
+      if (t.dataset.act === 'cart') { addToCart(item); toast('장바구니에 담았어요.'); }
+      else openCheckout([item]);
+    }
+  };
+
+  draw();
+  $('#productDialog').showModal();
+}
+
+/* ---------- 장바구니 ---------- */
+const saveCart = () => {
+  try { localStorage.setItem('steplab-cart', JSON.stringify(cart)); } catch {}
+  renderCart();
+};
+const keyOf = i => `${i.id}-${i.color}-${i.size}`;
+
+function addToCart(item) {
+  const found = cart.find(i => keyOf(i) === keyOf(item));
+  found ? found.qty = Math.min(10, found.qty + item.qty) : cart.push(item);
+  saveCart();
+}
+
+function summary(items) {
+  const subtotal = items.reduce((s, i) => s + priceOf(PRODUCTS.find(p => p.id === i.id)) * i.qty, 0);
+  const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING ? 0 : SHIPPING_FEE;
+  return { subtotal, shipping, total: subtotal + shipping };
+}
+
+function lineHTML(i, editable) {
+  const p = PRODUCTS.find(x => x.id === i.id);
+  return `<div class="line" data-key="${keyOf(i)}">
+    <div class="line-img">${shoeSVG(p.colors[i.color], isHigh(p))}</div>
+    <div class="line-info">
+      <b>${esc(p.name)}</b>
+      <small>${p.colors[i.color][0]} / ${i.size}mm${editable ? '' : ` / ${i.qty}개`}</small>
+      ${editable ? `<div class="qty small"><button data-cq="-1">−</button><span>${i.qty}</span><button data-cq="1">+</button></div>` : ''}
+    </div>
+    <div class="line-right">
+      <b>${won(priceOf(p) * i.qty)}</b>
+      ${editable ? '<button class="link-btn" data-remove>삭제</button>' : ''}
+    </div>
+  </div>`;
+}
+
+function renderCart() {
+  const count = cart.reduce((s, i) => s + i.qty, 0);
+  $('#cartCount').textContent = count;
+  $('#cartItems').innerHTML = cart.length
+    ? cart.map(i => lineHTML(i, true)).join('')
+    : '<p class="empty">장바구니가 비어 있어요.</p>';
+  const { subtotal, shipping, total } = summary(cart);
+  $('#cartSummary').innerHTML = cart.length ? `
+    <p><span>상품금액</span><span>${won(subtotal)}</span></p>
+    <p><span>배송비</span><span>${shipping ? won(shipping) : '무료'}</span></p>
+    ${shipping ? `<p class="hint-line">${won(FREE_SHIPPING - subtotal)} 더 담으면 무료배송!</p>` : ''}
+    <p class="sum"><span>결제예정금액</span><b>${won(total)}</b></p>
+    <button class="btn primary full" id="goCheckout">주문하기</button>` : '';
+}
+
+$('#cartItems').addEventListener('click', e => {
+  const line = e.target.closest('.line'); if (!line) return;
+  const item = cart.find(i => keyOf(i) === line.dataset.key);
+  if (e.target.matches('[data-remove]')) cart = cart.filter(i => i !== item);
+  else if (e.target.dataset.cq) item.qty = Math.min(10, Math.max(1, item.qty + +e.target.dataset.cq));
+  else return;
+  saveCart();
+});
+$('#cartSummary').addEventListener('click', e => {
+  if (e.target.id === 'goCheckout') { closeCart(); openCheckout(cart, true); }
+});
+
+function openCart() { $('#drawer').classList.add('open'); $('#drawer').setAttribute('aria-hidden', 'false'); $('#scrim').hidden = false; }
+function closeCart() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; }
+$('#openCart').addEventListener('click', openCart);
+$('#closeCart').addEventListener('click', closeCart);
+$('#scrim').addEventListener('click', closeCart);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCart(); });
+
+/* ---------- 주문/결제 ---------- */
+function openCheckout(items, fromCart = false) {
+  const { subtotal, shipping, total } = summary(items);
+  const body = $('#checkoutBody');
+  body.innerHTML = `
+    <h2>주문/결제</h2>
+    <form id="orderForm" novalidate>
+      <div class="checkout-grid">
+        <div>
+          <h4>배송 정보</h4>
+          <label>받는 분<input name="name" required autocomplete="name"></label>
+          <label>연락처<input name="phone" required inputmode="tel" placeholder="010-0000-0000" pattern="01[0-9]-?[0-9]{3,4}-?[0-9]{4}" autocomplete="tel"></label>
+          <label>주소<input name="address" required autocomplete="street-address" placeholder="도로명 주소"></label>
+          <label>상세 주소<input name="address2" autocomplete="address-line2"></label>
+          <label>배송 요청사항
+            <select name="memo"><option>문 앞에 놓아주세요</option><option>경비실에 맡겨주세요</option><option>배송 전 연락 바랍니다</option></select>
+          </label>
+          <h4>결제 수단</h4>
+          <div class="pay">
+            <label><input type="radio" name="pay" value="신용/체크카드" checked> 신용/체크카드</label>
+            <label><input type="radio" name="pay" value="간편결제"> 간편결제</label>
+            <label><input type="radio" name="pay" value="무통장입금"> 무통장입금</label>
+          </div>
+        </div>
+        <div class="order-box">
+          <h4>주문 상품 ${items.length}건</h4>
+          <div class="order-lines">${items.map(i => lineHTML(i, false)).join('')}</div>
+          <p><span>상품금액</span><span>${won(subtotal)}</span></p>
+          <p><span>배송비</span><span>${shipping ? won(shipping) : '무료'}</span></p>
+          <p class="sum"><span>최종 결제금액</span><b>${won(total)}</b></p>
+          <label class="agree"><input type="checkbox" name="agree" required> 주문 내용을 확인했으며 결제에 동의합니다.</label>
+          <p class="hint" id="formError" hidden></p>
+          <button class="btn primary full" type="submit">${won(total)} 결제하기</button>
+        </div>
+      </div>
+    </form>`;
+
+  $('#orderForm').addEventListener('input', () => { $('#formError').hidden = true; });
+  $('#orderForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const f = e.target;
+    const bad = [...f.elements].find(el => el.willValidate && !el.checkValidity());
+    if (bad) {
+      const label = bad.name === 'agree' ? '결제 동의에 체크해주세요.' :
+        bad.name === 'phone' && bad.value ? '연락처 형식을 확인해주세요.' :
+        `${bad.closest('label').firstChild.textContent.trim()}을(를) 입력해주세요.`;
+      $('#formError').textContent = label; $('#formError').hidden = false; bad.focus(); return;
+    }
+    const orderNo = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(Math.random() * 900000 + 100000);
+    const data = new FormData(f);
+    if (fromCart) { cart = []; saveCart(); }
+    body.innerHTML = `
+      <div class="done">
+        <div class="check">✓</div>
+        <h2>주문이 완료되었어요!</h2>
+        <p>주문번호 <b>${orderNo}</b></p>
+        <p>${esc(data.get('name'))}님, ${esc(data.get('pay'))}로 <b>${won(total)}</b> 결제되었습니다.<br>1–2일 내에 출고될 예정이에요.</p>
+        <button class="btn primary" data-close>쇼핑 계속하기</button>
+      </div>`;
+  });
+
+  $('#checkoutDialog').showModal();
+}
+
+/* ---------- 공통 ---------- */
+document.querySelectorAll('dialog').forEach(dlg => {
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+});
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+renderFilterControls();
+renderGrid();
+renderCart();
