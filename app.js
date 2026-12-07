@@ -292,6 +292,83 @@ function openCheckout(items, fromCart = false) {
   $('#checkoutDialog').showModal();
 }
 
+/* ---------- 1:1 문의 ---------- */
+const INQUIRY_TYPES = ['상품 문의', '주문/배송', '교환/반품', '기타'];
+const INQUIRY_MAX = 1000;
+
+// 문의 접수 처리. 지금은 화면(UI)만 있고 실제로 보내지는 않습니다.
+// TODO: 이메일 발송 연동 — 여기에서 문의 내용을 관리자 메일로 보내고,
+//       접수가 끝나면 고객(data.email)에게 접수 안내 메일을 보내도록 연결하세요.
+async function submitInquiry(data) {
+  const ticketNo = 'Q' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.floor(Math.random() * 9000 + 1000);
+  return { ticketNo };
+}
+
+function openInquiry() {
+  const body = $('#inquiryBody');
+  body.innerHTML = `
+    <h2 id="inquiryTitle">1:1 문의하기</h2>
+    <p class="sub">궁금한 점을 남겨주시면 입력하신 이메일로 답변드려요.<br>평일 10:00–18:00, 영업일 기준 1–2일 내 답변</p>
+    <form id="inquiryForm" novalidate>
+      <fieldset>
+        <legend>문의 유형</legend>
+        <div class="types">${INQUIRY_TYPES.map((t, i) => `<label><input type="radio" name="type" value="${t}" ${i === 0 ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      </fieldset>
+      <div class="row">
+        <label class="field"><span>이름 <em>*</em></span><input name="name" required autocomplete="name"></label>
+        <label class="field"><span>이메일 <em>*</em></span><input name="email" type="email" required autocomplete="email" placeholder="답변 받을 이메일"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>연락처</span><input name="phone" inputmode="tel" placeholder="010-0000-0000" pattern="01[0-9]-?[0-9]{3,4}-?[0-9]{4}" autocomplete="tel"></label>
+        <label class="field"><span>주문번호</span><input name="orderNo" placeholder="주문 관련 문의 시 입력"></label>
+      </div>
+      <label class="field"><span>제목 <em>*</em></span><input name="title" required maxlength="80"></label>
+      <label class="field"><span>문의 내용 <em>*</em></span>
+        <textarea name="message" required maxlength="${INQUIRY_MAX}" placeholder="문의하실 내용을 자세히 적어주세요."></textarea>
+        <span class="count" id="inquiryCount">0 / ${INQUIRY_MAX}</span>
+      </label>
+      <label class="agree"><input type="checkbox" name="agree" required> 문의 답변을 위해 이름, 이메일, 연락처를 수집·이용하는 데 동의합니다. (답변 완료 후 1년 보관)</label>
+      <p class="hint" id="inquiryError" hidden></p>
+      <button class="btn primary full" type="submit">문의 접수하기</button>
+    </form>`;
+
+  const form = $('#inquiryForm');
+  const message = form.elements.message;
+  form.addEventListener('input', () => {
+    $('#inquiryError').hidden = true;
+    $('#inquiryCount').textContent = `${message.value.length} / ${INQUIRY_MAX}`;
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const bad = [...form.elements].find(el => el.willValidate && !el.checkValidity());
+    if (bad) {
+      const label = bad.name === 'agree' ? '개인정보 수집·이용에 동의해주세요.' :
+        bad.name === 'email' && bad.value ? '이메일 형식을 확인해주세요.' :
+        bad.name === 'phone' ? '연락처 형식을 확인해주세요.' :
+        `${bad.closest('label').querySelector('span').textContent.replace('*', '').trim()}을(를) 입력해주세요.`;
+      $('#inquiryError').textContent = label; $('#inquiryError').hidden = false; bad.focus(); return;
+    }
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = '접수 중…';
+    const data = Object.fromEntries(new FormData(form));
+    const { ticketNo } = await submitInquiry(data);
+    body.innerHTML = `
+      <div class="done">
+        <div class="check">✓</div>
+        <h2>문의가 접수되었어요</h2>
+        <p>접수번호 <b>${ticketNo}</b></p>
+        <p>${esc(data.name)}님, [${esc(data.type)}] 문의가 정상적으로 접수되었습니다.<br>
+          접수 안내 메일을 <b>${esc(data.email)}</b>(으)로 보내드려요.<br>
+          <small>메일이 오지 않으면 스팸함을 확인해주세요.</small></p>
+        <button class="btn primary" data-close>확인</button>
+      </div>`;
+  });
+
+  $('#inquiryDialog').showModal();
+  form.elements.name.focus();
+}
+document.querySelectorAll('[data-inquiry]').forEach(b => b.addEventListener('click', openInquiry));
+
 /* ---------- 공통 ---------- */
 document.querySelectorAll('dialog').forEach(dlg => {
   dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
